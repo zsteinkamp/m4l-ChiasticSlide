@@ -2,7 +2,7 @@ autowatch = 1
 inlets = 1
 outlets = 1
 
-import { logFactory } from './utils'
+import { logFactory } from 'utils'
 
 const debugLog = true
 const log = logFactory({ outputLogs: debugLog })

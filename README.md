@@ -22,6 +22,7 @@ Download the latest release from this page and drag the device file to your User
 
 ## Changelog
 
+- 2026-12-19 [v13](https://github.com/zsteinkamp/m4l-ChiasticSlide/releases/download/v13/ChiasticSlide-v13.amxd) - Shows the circle on the Push 2 and Push 3 display (requires Live 13). Power mode, Min Vol and Max Vol move to encoders 6-8 on Push to make room for it.
 - 2025-10-30 [v12](https://github.com/zsteinkamp/m4l-ChiasticSlide/releases/download/v12/ChiasticSlide-v12.amxd) - Fix bug related to rendering audio. Thanks Dino Spiluttini for the report! Also watches for path changes to respond to being moved around the chain. Animates the size of the balls depending on volume.
 - 2025-09-25 [v11](https://github.com/zsteinkamp/m4l-ChiasticSlide/releases/download/v11/ChiasticSlide-v11.amxd) - Improved help popup and refreshed images in documentation.
 - 2024-12-15 [v10](https://github.com/zsteinkamp/m4l-ChiasticSlide/releases/download/v10/ChiasticSlide-v10.amxd) - Adds two "Auto" buttons to set up the device to fade between the number of sources with even volume, regardless of direction setting. A1 only works well when there are > 3 chains. Again, thanks @Luke-KB for the idea.
@@ -56,6 +57,10 @@ Add this device to a Group Track or immediately after an Instrument Rack or Audi
 `Max Vol` - Maximum volume level.
 
 `Rescan` - Click this if you add, remove, or change the color of  tracks/chains.
+
+### Push 2 / Push 3
+
+With Live 13 or later, the circle is also drawn in the middle of the Push display. `Direction`, `Width` and `Curve` are on encoders 1-3, and `Linear` / `Cosine`, `Min Vol` and `Max Vol` are on encoders 6-8.
 
 ## TODO
 - ...

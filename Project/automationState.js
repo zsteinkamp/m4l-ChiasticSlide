@@ -2,7 +2,7 @@
 autowatch = 1;
 inlets = 1;
 outlets = 1;
-var utils_1 = require("./utils");
+var utils_1 = require("utils");
 var debugLog = true;
 var log = (0, utils_1.logFactory)({ outputLogs: debugLog });
 var directionParamObj = null;

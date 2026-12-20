@@ -8,6 +8,7 @@
     "allowUnreachableCode": true,
     "sourceMap": false,
     "lib": ["es5"],
+    "baseUrl": "src",
     "outDir": "Project"
   },
   "include": ["src/*.ts", "types/*.d.ts"]

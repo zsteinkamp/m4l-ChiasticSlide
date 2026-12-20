@@ -1,8 +1,8 @@
 "use strict";
 autowatch = 1;
 inlets = 1;
-outlets = 3;
-var utils_1 = require("./utils");
+outlets = 4;
+var utils_1 = require("utils");
 mgraphics.init();
 mgraphics.relative_coords = 1;
 var debugLog = true;
@@ -12,9 +12,11 @@ var MAX_PARAMS = 32;
 var OUTLET_VAL = 0;
 var OUTLET_IDS = 1;
 var OUTLET_CTL = 2;
+var OUTLET_PUSH = 3;
 setoutletassist(OUTLET_VAL, '<chain idx, val> Volume value for given chain.');
 setoutletassist(OUTLET_IDS, '<chain idx, id, param_id> messages to map live.remote to device id param_id.');
 setoutletassist(OUTLET_CTL, 'Control messages for parameter UI elements.');
+setoutletassist(OUTLET_PUSH, 'Messages to live.push (Push 2/3 display).');
 function parseColor(colorNum) {
     // jsui: draw  COLORS: 16725558, 10208397, 16725558
     return {
@@ -52,6 +54,19 @@ var state = {
     type: '',
     width: 90,
 };
+// Push 2/3 display (live.push, Live 13+). The parameter bank leaves encoder
+// slots 4 and 5 empty, so the dial is centered in x = 360..600. Push draws its
+// own rows above y = 23 and below y = 141.
+var PUSH_W = 960;
+var PUSH_H = 160;
+var PUSH_DIAL = { x: 480, y: 82, scale: 60, yDir: 1 };
+var pushLayer = null;
+var pushMatrix = null;
+var PUSH_FRAME_MS = 33;
+var pushEnabled = false;
+var pushPending = false;
+var pushTask = null;
+var UI_DIAL = { x: 0, y: 0, scale: 1, yDir: -1 };
 function bang() {
     //log('INIT')
     setStatus('Initializing...');
@@ -73,6 +88,7 @@ function auto2() {
 }
 function draw() {
     mgraphics.redraw();
+    queuePushFrame();
 }
 var CANVAS_W = 169;
 var CANVAS_H = 169;
@@ -81,10 +97,70 @@ function deg2rad(deg) {
     return (deg * Math.PI) / 180;
 }
 function paint() {
-    // background
-    mgraphics.set_source_rgb(max.getcolor('live_lcd_bg'));
+    var bgColor = max.getcolor('live_lcd_bg');
+    mgraphics.set_source_rgb(bgColor);
     mgraphics.rectangle(-1.0, 1, 2, 2);
     mgraphics.fill();
+    drawDial(mgraphics, UI_DIAL, bgColor);
+    mgraphics.set_source_rgb(max.getcolor('live_lcd_title'));
+    mgraphics.move_to(-0.95, -0.95);
+    mgraphics.set_font_size(8);
+    mgraphics.text_path(state.status);
+    mgraphics.fill();
+}
+// Send frames when something changes, at most one per PUSH_FRAME_MS. Don't wait
+// for live.push to ask for them: its outlets stay silent in Live 13.0b31.
+function queuePushFrame() {
+    if (!pushEnabled || pushPending) {
+        return;
+    }
+    pushPending = true;
+    if (!pushTask) {
+        pushTask = new Task(pushFrame);
+    }
+    pushTask.schedule(PUSH_FRAME_MS);
+}
+function pushFrame() {
+    pushPending = false;
+    if (!pushLayer) {
+        // @types/maxmsp lacks the MGraphics(w, h) and Image(mgraphics) constructors
+        pushLayer = new MGraphics(PUSH_W, PUSH_H);
+        pushMatrix = new JitterMatrix(4, 'char', PUSH_W, PUSH_H);
+    }
+    var bgColor = [0, 0, 0, 1];
+    pushLayer.set_source_rgba(bgColor);
+    pushLayer.rectangle(0, 0, PUSH_W, PUSH_H);
+    pushLayer.fill();
+    if (state.status) {
+        pushLayer.set_source_rgba([1, 1, 1, 1]);
+        pushLayer.select_font_face('Arial');
+        pushLayer.set_font_size(12);
+        var textWidth = pushLayer.text_measure(state.status)[0];
+        pushLayer.move_to(PUSH_DIAL.x - textWidth / 2, PUSH_DIAL.y + 4);
+        pushLayer.text_path(state.status);
+        pushLayer.fill();
+    }
+    else {
+        drawDial(pushLayer, PUSH_DIAL, bgColor);
+    }
+    var image = new Image(pushLayer);
+    image.tonamedmatrix(pushMatrix.name);
+    image.freepeer();
+    outlet(OUTLET_PUSH, 'jit_matrix', pushMatrix.name);
+}
+// Only Live 13+ can show a custom display on Push
+function enablePushDisplay() {
+    var app = new LiveAPI(function () { }, 'live_app');
+    if (parseInt(app.call('get_major_version')) >= 13) {
+        pushEnabled = true;
+        outlet(OUTLET_PUSH, 'display', 1);
+        queuePushFrame();
+    }
+}
+function drawDial(g, target, bgColor) {
+    var toX = function (x) { return target.x + x * target.scale; };
+    var toY = function (y) { return target.y - y * target.scale * target.yDir; };
+    var len = function (n) { return n * target.scale; };
     var DIAL_WIDTH = 0.65;
     var halfW = state.width / 2.0;
     var adjPos = (270 + state.pos) % 360;
@@ -95,23 +171,23 @@ function paint() {
     var endRad = deg2rad(endPos);
     // minvol circle
     if (state.minVol) {
-        mgraphics.set_source_rgb(max.getcolor('live_lcd_control_fg'));
-        mgraphics.arc(0, 0, DIAL_WIDTH, 0, TAU);
-        mgraphics.fill();
-        mgraphics.set_source_rgb(max.getcolor('live_lcd_bg'));
-        mgraphics.arc(0, 0, DIAL_WIDTH * (1 - calcVolumeAt((state.pos + 180) % 360)), 0, TAU);
-        mgraphics.fill();
+        g.set_source_rgb(max.getcolor('live_lcd_control_fg'));
+        g.arc(target.x, target.y, len(DIAL_WIDTH), 0, TAU);
+        g.fill();
+        g.set_source_rgb(bgColor);
+        g.arc(target.x, target.y, len(DIAL_WIDTH * (1 - calcVolumeAt((state.pos + 180) % 360))), 0, TAU);
+        g.fill();
     }
     // nubbin
     var NUBBIN_DIA = 0.15;
-    mgraphics.set_source_rgb(max.getcolor('live_lcd_control_fg_alt'));
+    g.set_source_rgb(max.getcolor('live_lcd_control_fg_alt'));
     var adjX = 0.85 * DIAL_WIDTH * Math.cos(adjRad);
     var adjY = 0.85 * DIAL_WIDTH * Math.sin(-adjRad);
-    mgraphics.arc(adjX, adjY, NUBBIN_DIA, 0, TAU);
-    mgraphics.fill();
+    g.arc(toX(adjX), toY(adjY), len(NUBBIN_DIA), 0, TAU);
+    g.fill();
     // width shape (arc + curve viz)
-    mgraphics.set_source_rgb(max.getcolor('live_lcd_control_fg'));
-    mgraphics.arc(0, 0, DIAL_WIDTH, startRad, endRad);
+    g.set_source_rgb(max.getcolor('live_lcd_control_fg'));
+    g.arc(target.x, target.y, len(DIAL_WIDTH), startRad, endRad);
     var sampleStartPos = state.pos - halfW;
     var sampleEndPos = state.pos + halfW;
     var distance = Math.abs(sampleStartPos - sampleEndPos);
@@ -122,21 +198,21 @@ function paint() {
         //log('VOLUME: ' + volume + ' POS: ' + samplePos)
         var sampleX = DIAL_WIDTH * (1 - volume) * Math.cos(sampleRad);
         var sampleY = DIAL_WIDTH * (1 - volume) * Math.sin(-sampleRad);
-        mgraphics.line_to(sampleX, sampleY);
+        g.line_to(toX(sampleX), toY(sampleY));
     }
     var startX = DIAL_WIDTH * Math.cos(startRad);
     var startY = DIAL_WIDTH * Math.sin(-startRad);
-    mgraphics.line_to(startX, startY);
-    mgraphics.fill();
+    g.line_to(toX(startX), toY(startY));
+    g.fill();
     // outer arc
-    mgraphics.set_source_rgb(max.getcolor('live_lcd_control_fg_alt'));
-    mgraphics.arc(0, 0, DIAL_WIDTH, startRad, endRad);
-    mgraphics.set_line_width(0.03);
-    mgraphics.stroke();
+    g.set_source_rgb(max.getcolor('live_lcd_control_fg_alt'));
+    g.arc(target.x, target.y, len(DIAL_WIDTH), startRad, endRad);
+    g.set_line_width(len(0.03));
+    g.stroke();
     // center circle
-    mgraphics.set_source_rgb(max.getcolor('live_lcd_frame'));
-    mgraphics.arc(0, 0, 0.1, 0, TAU);
-    mgraphics.fill();
+    g.set_source_rgb(max.getcolor('live_lcd_frame'));
+    g.arc(target.x, target.y, len(0.1), 0, TAU);
+    g.fill();
     // balls
     var BALL_DIST = 0.85;
     var ballIncr = 360.0 / state.numChains;
@@ -148,21 +224,16 @@ function paint() {
         var pos_1 = polarToXY(ballIncr * i, BALL_DIST);
         var volume = calcVolumeAt(ballIncr * i);
         // spoke stroke
-        //mgraphics.move_to(0, 0)
-        //mgraphics.set_source_rgb(max.getcolor('live_lcd_frame'))
-        //mgraphics.line_to(pos.x, pos.y)
-        //mgraphics.set_line_width(0.01)
-        //mgraphics.stroke()
-        //mgraphics.move_to(0, 0)
-        mgraphics.set_source_rgb(color.r, color.g, color.b);
-        mgraphics.arc(pos_1.x, pos_1.y, BALL_RADIUS * volume + BALL_RADIUS * 0.25, 0, TAU);
-        mgraphics.fill();
+        //g.move_to(0, 0)
+        //g.set_source_rgb(max.getcolor('live_lcd_frame'))
+        //g.line_to(pos.x, pos.y)
+        //g.set_line_width(0.01)
+        //g.stroke()
+        //g.move_to(0, 0)
+        g.set_source_rgb(color.r, color.g, color.b);
+        g.arc(toX(pos_1.x), toY(pos_1.y), len(BALL_RADIUS * volume + BALL_RADIUS * 0.25), 0, TAU);
+        g.fill();
     }
-    mgraphics.set_source_rgb(max.getcolor('live_lcd_title'));
-    mgraphics.move_to(-0.95, -0.95);
-    mgraphics.set_font_size(8);
-    mgraphics.text_path(state.status);
-    mgraphics.fill();
 }
 function setStatus(status) {
     state.status = status;
@@ -400,6 +471,7 @@ function doInit() {
         state.thisDevice = new LiveAPI(function () { }, 'this_device');
     }
     //log('THIS DEVICE id=' + state.thisDevice.id)
+    enablePushDisplay();
     state.parentObj = null;
     state.numChains = 0;
     state.colors = [];
