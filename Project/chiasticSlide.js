@@ -59,14 +59,15 @@ var state = {
 // own rows above y = 23 and below y = 141.
 var PUSH_W = 960;
 var PUSH_H = 160;
-var PUSH_DIAL = { x: 480, y: 82, scale: 60, yDir: 1 };
+var PUSH_BRIGHTNESS = 0.6; // full-strength colors are too bright on Push
+var PUSH_DIAL = { x: 480, y: 82, scale: 60, yDir: 1, brightness: PUSH_BRIGHTNESS };
 var pushLayer = null;
 var pushMatrix = null;
 var PUSH_FRAME_MS = 33;
 var pushEnabled = false;
 var pushPending = false;
 var pushTask = null;
-var UI_DIAL = { x: 0, y: 0, scale: 1, yDir: -1 };
+var UI_DIAL = { x: 0, y: 0, scale: 1, yDir: -1, brightness: 1 };
 function bang() {
     //log('INIT')
     setStatus('Initializing...');
@@ -133,7 +134,7 @@ function pushFrame() {
     pushLayer.rectangle(0, 0, PUSH_W, PUSH_H);
     pushLayer.fill();
     if (state.status) {
-        pushLayer.set_source_rgba([1, 1, 1, 1]);
+        pushLayer.set_source_rgb(dim([1, 1, 1], PUSH_BRIGHTNESS));
         pushLayer.select_font_face('Arial');
         pushLayer.set_font_size(12);
         var textWidth = pushLayer.text_measure(state.status)[0];
@@ -158,10 +159,24 @@ function enablePushDisplay() {
         queuePushFrame();
     }
 }
+// Lower the brightness (luma) but keep the differences between r, g and b.
+// Scaling the channels instead makes the colors look washed out on Push.
+function dim(rgb, brightness) {
+    var luma = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+    var drop = luma * (1 - brightness);
+    return [
+        Math.max(0, rgb[0] - drop),
+        Math.max(0, rgb[1] - drop),
+        Math.max(0, rgb[2] - drop),
+    ];
+}
 function drawDial(g, target, bgColor) {
     var toX = function (x) { return target.x + x * target.scale; };
     var toY = function (y) { return target.y - y * target.scale * target.yDir; };
     var len = function (n) { return n * target.scale; };
+    var setColor = function (rgb) {
+        return g.set_source_rgb(dim(rgb, target.brightness));
+    };
     var DIAL_WIDTH = 0.65;
     var halfW = state.width / 2.0;
     var adjPos = (270 + state.pos) % 360;
@@ -172,22 +187,22 @@ function drawDial(g, target, bgColor) {
     var endRad = deg2rad(endPos);
     // minvol circle
     if (state.minVol) {
-        g.set_source_rgb(max.getcolor('live_lcd_control_fg'));
+        setColor(max.getcolor('live_lcd_control_fg'));
         g.arc(target.x, target.y, len(DIAL_WIDTH), 0, TAU);
         g.fill();
-        g.set_source_rgb(bgColor);
+        setColor(bgColor);
         g.arc(target.x, target.y, len(DIAL_WIDTH * (1 - calcVolumeAt((state.pos + 180) % 360))), 0, TAU);
         g.fill();
     }
     // nubbin
     var NUBBIN_DIA = 0.15;
-    g.set_source_rgb(max.getcolor('live_lcd_control_fg_alt'));
+    setColor(max.getcolor('live_lcd_control_fg_alt'));
     var adjX = 0.85 * DIAL_WIDTH * Math.cos(adjRad);
     var adjY = 0.85 * DIAL_WIDTH * Math.sin(-adjRad);
     g.arc(toX(adjX), toY(adjY), len(NUBBIN_DIA), 0, TAU);
     g.fill();
     // width shape (arc + curve viz)
-    g.set_source_rgb(max.getcolor('live_lcd_control_fg'));
+    setColor(max.getcolor('live_lcd_control_fg'));
     g.arc(target.x, target.y, len(DIAL_WIDTH), startRad, endRad);
     var sampleStartPos = state.pos - halfW;
     var sampleEndPos = state.pos + halfW;
@@ -206,12 +221,12 @@ function drawDial(g, target, bgColor) {
     g.line_to(toX(startX), toY(startY));
     g.fill();
     // outer arc
-    g.set_source_rgb(max.getcolor('live_lcd_control_fg_alt'));
+    setColor(max.getcolor('live_lcd_control_fg_alt'));
     g.arc(target.x, target.y, len(DIAL_WIDTH), startRad, endRad);
     g.set_line_width(len(0.03));
     g.stroke();
     // center circle
-    g.set_source_rgb(max.getcolor('live_lcd_frame'));
+    setColor(max.getcolor('live_lcd_frame'));
     g.arc(target.x, target.y, len(0.1), 0, TAU);
     g.fill();
     // balls
@@ -231,7 +246,7 @@ function drawDial(g, target, bgColor) {
         //g.set_line_width(0.01)
         //g.stroke()
         //g.move_to(0, 0)
-        g.set_source_rgb(color.r, color.g, color.b);
+        setColor([color.r, color.g, color.b]);
         g.arc(toX(pos_1.x), toY(pos_1.y), len(BALL_RADIUS * volume + BALL_RADIUS * 0.25), 0, TAU);
         g.fill();
     }

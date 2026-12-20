@@ -71,7 +71,8 @@ const state = {
 // own rows above y = 23 and below y = 141.
 const PUSH_W = 960
 const PUSH_H = 160
-const PUSH_DIAL: DialTarget = { x: 480, y: 82, scale: 60, yDir: 1 }
+const PUSH_BRIGHTNESS = 0.6 // full-strength colors are too bright on Push
+const PUSH_DIAL: DialTarget = { x: 480, y: 82, scale: 60, yDir: 1, brightness: PUSH_BRIGHTNESS }
 let pushLayer = null as MGraphics
 let pushMatrix = null as JitterMatrix
 const PUSH_FRAME_MS = 33
@@ -81,8 +82,14 @@ let pushTask = null as Task
 
 // Where to draw the dial. jsui relative coords have y pointing up (yDir -1),
 // an offscreen MGraphics is in pixels with y pointing down (yDir 1).
-type DialTarget = { x: number; y: number; scale: number; yDir: number }
-const UI_DIAL: DialTarget = { x: 0, y: 0, scale: 1, yDir: -1 }
+type DialTarget = {
+  x: number
+  y: number
+  scale: number
+  yDir: number
+  brightness: number
+}
+const UI_DIAL: DialTarget = { x: 0, y: 0, scale: 1, yDir: -1, brightness: 1 }
 
 function bang() {
   //log('INIT')
@@ -162,7 +169,7 @@ function pushFrame() {
   pushLayer.fill()
 
   if (state.status) {
-    pushLayer.set_source_rgba([1, 1, 1, 1])
+    pushLayer.set_source_rgb(dim([1, 1, 1], PUSH_BRIGHTNESS))
     pushLayer.select_font_face('Arial')
     pushLayer.set_font_size(12)
     const textWidth = (pushLayer.text_measure(state.status) as any)[0]
@@ -189,10 +196,24 @@ function enablePushDisplay() {
   }
 }
 
+// Lower the brightness (luma) but keep the differences between r, g and b.
+// Scaling the channels instead makes the colors look washed out on Push.
+function dim(rgb: number[], brightness: number) {
+  const luma = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
+  const drop = luma * (1 - brightness)
+  return [
+    Math.max(0, rgb[0] - drop),
+    Math.max(0, rgb[1] - drop),
+    Math.max(0, rgb[2] - drop),
+  ]
+}
+
 function drawDial(g: MGraphics, target: DialTarget, bgColor: number[]) {
   const toX = (x: number) => target.x + x * target.scale
   const toY = (y: number) => target.y - y * target.scale * target.yDir
   const len = (n: number) => n * target.scale
+  const setColor = (rgb: number[]) =>
+    g.set_source_rgb(dim(rgb, target.brightness))
 
   const DIAL_WIDTH = 0.65
   const halfW = state.width / 2.0
@@ -205,10 +226,10 @@ function drawDial(g: MGraphics, target: DialTarget, bgColor: number[]) {
 
   // minvol circle
   if (state.minVol) {
-    g.set_source_rgb(max.getcolor('live_lcd_control_fg'))
+    setColor(max.getcolor('live_lcd_control_fg'))
     g.arc(target.x, target.y, len(DIAL_WIDTH), 0, TAU)
     g.fill()
-    g.set_source_rgb(bgColor)
+    setColor(bgColor)
     g.arc(
       target.x,
       target.y,
@@ -221,14 +242,14 @@ function drawDial(g: MGraphics, target: DialTarget, bgColor: number[]) {
 
   // nubbin
   const NUBBIN_DIA = 0.15
-  g.set_source_rgb(max.getcolor('live_lcd_control_fg_alt'))
+  setColor(max.getcolor('live_lcd_control_fg_alt'))
   const adjX = 0.85 * DIAL_WIDTH * Math.cos(adjRad)
   const adjY = 0.85 * DIAL_WIDTH * Math.sin(-adjRad)
   g.arc(toX(adjX), toY(adjY), len(NUBBIN_DIA), 0, TAU)
   g.fill()
 
   // width shape (arc + curve viz)
-  g.set_source_rgb(max.getcolor('live_lcd_control_fg'))
+  setColor(max.getcolor('live_lcd_control_fg'))
   g.arc(target.x, target.y, len(DIAL_WIDTH), startRad, endRad)
 
   const sampleStartPos = state.pos - halfW
@@ -254,13 +275,13 @@ function drawDial(g: MGraphics, target: DialTarget, bgColor: number[]) {
   g.fill()
 
   // outer arc
-  g.set_source_rgb(max.getcolor('live_lcd_control_fg_alt'))
+  setColor(max.getcolor('live_lcd_control_fg_alt'))
   g.arc(target.x, target.y, len(DIAL_WIDTH), startRad, endRad)
   g.set_line_width(len(0.03))
   g.stroke()
 
   // center circle
-  g.set_source_rgb(max.getcolor('live_lcd_frame'))
+  setColor(max.getcolor('live_lcd_frame'))
   g.arc(target.x, target.y, len(0.1), 0, TAU)
   g.fill()
 
@@ -281,7 +302,7 @@ function drawDial(g: MGraphics, target: DialTarget, bgColor: number[]) {
     //g.set_line_width(0.01)
     //g.stroke()
     //g.move_to(0, 0)
-    g.set_source_rgb(color.r, color.g, color.b)
+    setColor([color.r, color.g, color.b])
     g.arc(
       toX(pos.x),
       toY(pos.y),
