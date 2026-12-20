@@ -108,7 +108,8 @@ function paint() {
     mgraphics.text_path(state.status);
     mgraphics.fill();
 }
-// Send frames when something changes, at most one per PUSH_FRAME_MS. Don't wait
+// Send frames when something changes (and once a second from checkPath), at most
+// one per PUSH_FRAME_MS. Don't wait
 // for live.push to ask for them: its outlets stay silent in Live 13.0b31.
 function queuePushFrame() {
     if (!pushEnabled || pushPending) {
@@ -441,8 +442,12 @@ function getGroupTrackPaths(thisDevice, volumeDevicePaths) {
         }
     }
 }
+// runs once a second
 function checkPath(args) {
     //log('PATH CHeECK')
+    // Resend the Push frame even if nothing changed: one sent before Push is ready
+    // is lost, and live.push doesn't tell us when that is.
+    queuePushFrame();
     if (state.thisDevice) {
         if (!state.lastPath) {
             state.lastPath = state.thisDevice.path;
